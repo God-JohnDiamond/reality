@@ -2,7 +2,7 @@
 
 # ⚡ Xray 极速一键部署脚本集
 
-**Reality 直连版** · **Reality + Caddy 共存版** · **Cloudflare 隧道版 (Argo)**
+**Reality + Caddy 共存版** · **Reality 直连版** · **Cloudflare 隧道版 (Argo)**
 
 轻量 · 高性能 · 深度网络调优 · 极简交互 · 64MB 小鸡可用
 
@@ -21,8 +21,8 @@
 
 | 方案 | 脚本 | 方案说明 | 适用场景 |
 | :--- | :--- | :--- | :--- |
-| **方案一** | [`rea.sh`](rea.sh) | **VLESS + Reality + Vision 直连（纯 IPv4）** | 有公网 IPv4 的常规 VPS，追求速度、简洁与高稳定性 |
-| **方案二** | [`rea-caddy.sh`](rea-caddy.sh) | **VLESS + Reality + Caddy 443 共存（偷自己）** | 本机有网站/反代（如 New-API 3000 端口），想共用 443 并用自有域名伪装（仅 Debian/Ubuntu + x86_64） |
+| **方案一** | [`rea-caddy.sh`](rea-caddy.sh) | **VLESS + Reality + Caddy 443 共存（双域名分流）** | 同一台 VPS 既跑翻墙节点，又跑自建反代服务（如 New-API 3000 端口），伪装静态站兼作 SNI、New-API 走独立子域名（仅 Debian/Ubuntu + x86_64） |
+| **方案二** | [`rea.sh`](rea.sh) | **VLESS + Reality + Vision 直连（纯 IPv4）** | 有公网 IPv4 的常规 VPS，不建站、追求速度、简洁与高稳定性 |
 | **方案三** | [`argo.sh`](argo.sh) | **Xray + Cloudflare 临时/固定隧道 (Argo)** | **64MB 内存小鸡**、NAT 无公网端口、家宽动态 IP、IP 被墙但能连 Cloudflare |
 
 > **注意**：`rea.sh` 与 `rea-caddy.sh` 均使用 `/usr/local/etc/xray` 与 `xray` 管理命令（两者选其一部署或切换升级）；`argo.sh` 使用独立目录与 `argo` 命令，可与任意 Reality 方案共存。
@@ -37,8 +37,8 @@
   - 开启 **TCP Fast Open** 与 TCP KeepAlive，禁用无用服务端嗅探，降低握手延迟与资源开销。
 - 🛡️ **纯粹原生安全**：
   - Reality 系列基于最新官方规范：`VLESS` + `Reality` + `xtls-rprx-vision`。
+  - `rea-caddy.sh` 实现“**443 双域名共存**”：Xray 占公网 443，Caddy 退守 `127.0.0.1:8443`（保留 80 端口续签证书）；**伪装站域名**（兼作 Reality SNI）托管 `/var/www/site` 纯静态页面（自动拉取仓库 [`index.html`](index.html) 并在离线时本地兜底），**New-API 独立子域名**直接反代到后端端口，代理与建站完全解耦。
   - `rea.sh` 支持**修改 SNI 自动握手体检**（TLS 1.3 支持与证书体积检测，防超 8KB 缓冲区）。
-  - `rea-caddy.sh` 实现“**443 偷自己**”：Xray 占公网 443，Caddy 自动退守 `127.0.0.1:8443`（保留 80 端口续签证书），内置 `?secret=` 暗号开门 + Cookie + API Key 前缀三重防护，未授权请求统一返回 `404`。
   - `argo.sh` Xray 仅监听 `127.0.0.1`，外部无法直连，并拦截内网地址防 SSRF。
 - 🖥️ **全终端命令行后台**：
   - Reality 系列输入 `xray`、隧道版输入 `argo` 即可呼出交互式管理菜单。
@@ -49,7 +49,77 @@
 
 ---
 
-## 💻 方案一：VLESS-Reality 直连版（rea.sh）
+## 🌐 方案一：VLESS-Reality + Caddy 一体化共存版（rea-caddy.sh）
+
+> **适用场景**：在同一台 VPS 上同时部署自建反代服务（如 3000 端口的 New-API）与 Reality 节点，**共用标准 443 端口**：用**静态伪装站域名**作 Reality SNI，用**独立子域名**直接反代 New-API，IP 与域名真实对应、回落零延迟。
+> **环境限制**：仅支持 **Debian / Ubuntu（systemd）+ `x86_64`**；需提前将伪装站域名和 New-API 域名直接解析到本机 IPv4（勿开 CDN 小云朵）并放行 **TCP 80 与 443** 端口。
+
+### 1. 流量架构
+
+```text
+代理客户端       --(VLESS Reality :443, SNI=伪装站域名)--> Xray (0.0.0.0:443) --(直接代理出站)
+主动探测/普通访客 --(HTTPS :443, SNI=伪装站域名)--------> Xray 回落透传 --> Caddy (127.0.0.1:8443) --> 静态伪装站 (/var/www/site)
+New-API 网页/API --(HTTPS :443, SNI=New-API域名)-------> Xray 透传 ------> Caddy (127.0.0.1:8443) --> 后端反代 (127.0.0.1:3000)
+Let's Encrypt    --(HTTP-01 :80)-----------------------> Caddy (0.0.0.0:80) 自动为两个域名申请与续签证书
+```
+
+### 2. 一键快速安装
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/justly110/xray/main/rea-caddy.sh)
+```
+
+> **备用命令（通过 wget）：**
+> ```bash
+> wget -O rea-caddy.sh https://raw.githubusercontent.com/justly110/xray/main/rea-caddy.sh && bash rea-caddy.sh
+> ```
+
+安装过程中会引导交互输入：
+1. **静态伪装站域名**（兼作 Reality 的 SNI，如 `www.example.com`）
+2. **New-API 独立域名**（如 `api.example.com`，不能与伪装站相同；直接回车可跳过仅保留静态伪装站）
+3. **TLS 证书邮箱**（默认 `admin@你的伪装站域名`）
+4. **后端反代端口**（默认 `3000`，配置了 New-API 域名时提示）
+
+> - 脚本会自动通过官方 APT 源安装 Caddy，并优先拉取仓库里的 [`index.html`](index.html) 到 `/var/www/site`（若下载失败则生成本地极简兜底页）；如果你后续自行上传 Hugo / HTML 静态站到 `/var/www/site`，升级时**不会覆盖**你的自定义文件。
+> - 若是从旧版 `rea.sh` 或旧配置重新运行，会自动备份原 `Caddyfile` 并询问是否复用原有 UUID 与 Reality 密钥。
+
+### 3. 管理面板
+
+```bash
+xray
+```
+
+```text
+==========================================
+   Xray-Reality + Caddy 一体化管理后台    
+==========================================
+版本信息 : 脚本 v1.0.2 | Xray v26.x.x | Caddy v2.x.x
+Xray 状态: ● 正在运行 (Running)
+Caddy状态: ● 正在运行 (Running)
+------------------------------------------
+ 1. 重启 Xray & Caddy
+ 2. 启动 Xray & Caddy
+ 3. 停止 Xray & Caddy
+ 4. 查看节点链接与 Caddy 站点配置
+ 5. 修改 Xray 节点配置 (端口/UUID/密钥/SNI/回环域名)
+ 6. 修改 Caddy 站点配置 (伪装站/New-API域名/反代端口)
+ 7. TCP BBR 加速与网络调优
+ 8. 检查与升级 (Xray / Caddy / 管理脚本)
+ 9. 查看运行日志 (Xray / Caddy)
+10. 彻底卸载
+ 0. 退出菜单
+==========================================
+```
+
+也可以直接命令行输出节点与站点配置：
+
+```bash
+xray --link
+```
+
+---
+
+## 💻 方案二：VLESS-Reality 直连版（rea.sh）
 
 > **适用场景**：纯 IPv4 单栈常规 VPS（支持 Debian / Ubuntu / Alpine，`x86_64` / `arm64`），开箱即用、默认伪装 `www.java.com`。
 
@@ -74,14 +144,14 @@ xray
 ==========================================
       Xray-Reality 直连节点管理后台       
 ==========================================
-程序版本: 脚本 v0.0.20 | 内核 v26.10.21
+程序版本: 脚本 v0.0.22 | 内核 v26.x.x
 服务状态: ● 正在运行 (Running)
 ------------------------------------------
  1. 重启 Xray
  2. 启动 Xray
  3. 停止 Xray
  4. 查看全部节点链接及详细配置
- 5. 修改主节点配置 (端口/SNI/UUID/密钥)
+ 5. 修改节点与分流配置 (端口/SNI/UUID/回环域名)
  6. TCP BBR 加速与网络调优
  7. 检查与升级 (Xray内核 / 管理脚本)
  8. 查看运行日志
@@ -90,62 +160,10 @@ xray
 ==========================================
 ```
 
----
-
-## 🌐 方案二：VLESS-Reality + Caddy 一体化共存版（rea-caddy.sh）
-
-> **适用场景**：在同一台 VPS 上同时部署自建网站/反代（如 3000 端口的 New-API）与 Reality 节点，**共用标准 443 端口并以自有域名作 SNI**（“偷自己”），IP 与域名真实对应、回落零延迟。
-> **环境限制**：仅支持 **Debian / Ubuntu（systemd）+ `x86_64`**；需提前将域名直接解析到本机 IPv4（勿开 CDN 小云朵）并放行 **TCP 80 与 443** 端口。
-
-### 1. 流量架构
-
-```text
-代理客户端 --(VLESS Reality :443, SNI=你的域名)--> Xray (0.0.0.0:443) --(直接代理出站)
-普通访客/API/探测 --(HTTPS :443)--> Xray 识别非代理后透传 --> Caddy (127.0.0.1:8443) --> 后端网站 (127.0.0.1:3000)
-Let's Encrypt 续签 --(HTTP-01 :80)--> Caddy (0.0.0.0:80) 自动完成证书申请与续签
-```
-
-### 2. 一键快速安装
+也可以直接命令行取链接：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/justly110/xray/main/rea-caddy.sh)
-```
-
-安装过程中会引导交互输入：
-1. **网站域名**（自动同步为 Reality 的 SNI，如 `ai.example.com`）
-2. **TLS 证书邮箱**（默认 `admin@你的域名`）
-3. **后台访问暗号 `secret`**（访问 `https://你的域名/?secret=暗号` 种下通行 Cookie 并进入网站，未带凭证一律返回 `404`）
-4. **API Key 允许前缀**（默认 `sk-`，同时匹配 `Authorization: Bearer`、`x-api-key`、`x-goog-api-key`）
-5. **后端反代端口**（默认 `3000`）
-
-> 若系统未安装 Caddy，脚本会自动通过官方 APT 源安装；若是从旧版 `rea.sh`（原 `reality.sh`）直接覆盖运行，会自动备份原 `Caddyfile` 并询问是否复用原有 UUID 与 Reality 密钥。
-
-### 3. 管理面板
-
-```bash
-xray
-```
-
-```text
-==========================================
-   Xray-Reality + Caddy 一体化管理后台    
-==========================================
-版本信息 : 脚本 v1.0.0 | Xray v26.10.21 | Caddy v2.x.x
-Xray 状态: ● 正在运行 (Running)
-Caddy状态: ● 正在运行 (Running)
-------------------------------------------
- 1. 重启 Xray & Caddy
- 2. 启动 Xray & Caddy
- 3. 停止 Xray & Caddy
- 4. 查看节点链接与 Caddy 防护配置
- 5. 修改 Xray 节点配置 (端口/UUID/密钥/SNI)
- 6. 修改 Caddy 网站配置 (域名/暗号/Key前缀/反代端口)
- 7. TCP BBR 加速与网络调优
- 8. 检查与升级 (Xray / Caddy / 管理脚本)
- 9. 查看运行日志 (Xray / Caddy)
-10. 彻底卸载
- 0. 退出菜单
-==========================================
+xray --link
 ```
 
 ---
@@ -176,7 +194,7 @@ argo
 ==========================================
      Xray + Cloudflare 隧道 管理后台
 ==========================================
- 脚本: v0.0.1 | Xray: v26.10.21 | cf: 2026.x.x
+ 脚本: v0.0.2 | Xray: v26.10.21 | cf: 2026.x.x
  状态: Xray: ● 运行 | 隧道: ● 运行
  模式: quick | 协议: http2
  域名: xxxx-xxxx-xxxx.trycloudflare.com
@@ -245,7 +263,7 @@ argo --link
 
 ## 📁 核心文件与路径说明
 
-### Reality 系列（`rea.sh` / `rea-caddy.sh`）
+### Reality 系列（`rea-caddy.sh` / `rea.sh`）
 
 | 文件路径 | 说明 |
 | :--- | :--- |
@@ -256,6 +274,7 @@ argo --link
 | `/usr/local/etc/xray/link.txt` | 节点直连链接与参数明细备份 |
 | `/usr/local/etc/xray/extra_nodes.env`| 多端口/多用户扩展节点记录文件 |
 | `/etc/caddy/Caddyfile` | Caddy 配置文件（仅 `rea-caddy.sh` 方案使用） |
+| `/var/www/site` | 静态伪装站根目录，默认托管 `index.html`（仅 `rea-caddy.sh` 方案使用） |
 
 ### Cloudflare 隧道版（`argo.sh`）
 
@@ -280,8 +299,8 @@ argo --link
 
 | 脚本 | 支持系统 | 支持架构 |
 | :--- | :--- | :--- |
-| `rea.sh` | Debian 10+ / Ubuntu 20.04+ / Alpine 3.16+ | `x86_64` / `arm64` |
 | `rea-caddy.sh` | Debian 10+ / Ubuntu 20.04+（systemd） | `x86_64` |
+| `rea.sh` | Debian 10+ / Ubuntu 20.04+ / Alpine 3.16+ | `x86_64` / `arm64` |
 | `argo.sh` | Debian 10+ / Ubuntu 20.04+ / Alpine 3.16+ | `x86_64` / `arm64` / `armv7` |
 
 - **基础依赖**：脚本会自动检查并安装 `bash`、`curl`、`openssl`、`unzip`、`ca-certificates` 等（`rea-caddy.sh` 还会自动安装 `gnupg` 与官方 `caddy`）。

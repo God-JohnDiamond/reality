@@ -11,8 +11,6 @@
 #  注意: trycloudflare 临时域名每次重启都会变; 免费隧道带宽有限, 适合轻量/备用
 # ==============================================================================
 
-SCRIPT_VERSION="0.0.1"
-SCRIPT_URL="https://raw.githubusercontent.com/justly110/xray/main/argo.sh"
 CLI_PATH="/usr/local/bin/argo"
 
 if [ "$(id -u)" != "0" ]; then
@@ -40,7 +38,7 @@ write_cli() {
 #  本文件由 argo.sh 自动生成, 升级时会被覆盖, 请勿手工修改
 #  仓库: https://github.com/justly110/xray
 # ============================================================
-SCRIPT_VERSION="0.0.1"
+SCRIPT_VERSION="0.0.2"
 SCRIPT_URL="https://raw.githubusercontent.com/justly110/xray/main/argo.sh"
 
 CONF_DIR="/usr/local/etc/xrayargo"

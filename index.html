@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field Notes — Systems &amp; Software</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f2328'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='15' fill='%23ffffff'%3EFN%3C/text%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --fg: #1f2328;
+      --muted: #656d76;
+      --border: #e5e7eb;
+      --code-bg: #f3f4f6;
+      --link: #0969da;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 740px;
+      margin: 0 auto;
+      padding: 48px 20px 72px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+      margin-bottom: 36px;
+    }
+    .brand {
+      font-weight: 600;
+      font-size: 1.1rem;
+      color: var(--fg);
+      text-decoration: none;
+    }
+    nav a {
+      margin-left: 18px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.95rem;
+    }
+    nav a:hover, a:hover { color: var(--link); }
+    a { color: var(--link); }
+    h1 { font-size: 1.6rem; margin: 0 0 10px; letter-spacing: -0.01em; }
+    h2 { font-size: 1.15rem; margin: 36px 0 14px; }
+    .lead { color: var(--muted); margin: 0 0 28px; }
+    .posts { list-style: none; padding: 0; margin: 0; }
+    .posts li {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+    }
+    .posts a { text-decoration: none; font-weight: 500; }
+    .posts a:hover { text-decoration: underline; }
+    .date { color: var(--muted); font-size: 0.88rem; white-space: nowrap; }
+    article.note {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px;
+      margin-top: 18px;
+    }
+    article.note h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    article.note .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 12px; }
+    article.note p { margin: 10px 0; }
+    pre {
+      background: var(--code-bg);
+      padding: 12px 14px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      margin: 12px 0;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    footer {
+      margin-top: 48px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#top">Field Notes</a>
+      <nav>
+        <a href="#notes">Notes</a>
+        <a href="#about">About</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <h1>Systems &amp; Infrastructure Notes</h1>
+      <p class="lead">Personal notebook covering Linux administration, storage, backups, and practical debugging.</p>
+
+      <h2 id="notes">Recent Entries</h2>
+      <ul class="posts">
+        <li>
+          <a href="#tcp-tuning">Understanding TCP Window Scaling &amp; BBR in Practice</a>
+          <span class="date">2026-09-14</span>
+        </li>
+        <li>
+          <a href="#restic-backups">Automated Offsite Backups with Restic and Systemd Timers</a>
+          <span class="date">2026-07-02</span>
+        </li>
+        <li>
+          <a href="#journald-limits">Keeping Systemd Journal Disk Usage Under Control</a>
+          <span class="date">2026-05-11</span>
+        </li>
+      </ul>
+
+      <article class="note" id="tcp-tuning">
+        <h3>Understanding TCP Window Scaling &amp; BBR in Practice</h3>
+        <div class="meta">2026-09-14 · Networking</div>
+        <p>On high-BDP (bandwidth-delay product) links, default socket buffer limits often cap single-stream throughput well below the physical line rate.</p>
+        <p>Combining Fair Queueing (<code>fq</code>) with <code>bbr</code> congestion control and adequate <code>tcp_rmem</code> / <code>tcp_wmem</code> bounds helps stabilize latency under load:</p>
+<pre>net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+net.ipv4.tcp_slow_start_after_idle = 0</pre>
+        <p>Always benchmark with <code>iperf3</code> before and after tuning to confirm bufferbloat does not raise tail latency.</p>
+      </article>
+
+      <article class="note" id="restic-backups">
+        <h3>Automated Offsite Backups with Restic and Systemd Timers</h3>
+        <div class="meta">2026-07-02 · Storage</div>
+        <p>Deduplicated, client-side encrypted snapshots keep offsite storage small while making point-in-time restores straightforward.</p>
+<pre>restic backup /etc /var/lib/app --exclude-caches
+restic forget --keep-daily 7 --keep-weekly 4 --prune</pre>
+        <p>Pair with <code>restic check --read-data-subset=5%</code> on a weekly timer so repository corruption is caught early.</p>
+      </article>
+
+      <article class="note" id="journald-limits">
+        <h3>Keeping Systemd Journal Disk Usage Under Control</h3>
+        <div class="meta">2026-05-11 · Linux</div>
+        <p>On small-disk virtual machines, unbounded <code>journald</code> logs can quietly eat gigabytes over a few months. Setting an explicit cap in <code>/etc/systemd/journald.conf</code> avoids surprises:</p>
+<pre>[Journal]
+SystemMaxUse=200M
+MaxRetentionSec=1month</pre>
+      </article>
+
+      <h2 id="about">About</h2>
+      <p>A lightweight static scratchpad for reproducible configuration snippets, sysctl defaults, and operational checklists. Plain HTML and CSS with zero external scripts or tracking.</p>
+    </main>
+
+    <footer>
+      <span>Field Notes</span>
+      <span>Static site served over HTTPS</span>
+    </footer>
+  </div>
+</body>
+</html>
